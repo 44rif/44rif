@@ -1,0 +1,14 @@
+EXTRA_Rapor.txt icin kisa ozet:
+Soru 3 protokol simulasyonu protocol_sim.py ile calistirildi.
+Ontanimli ayar: %20 veri kaybi, %20 ACK kaybi, %10 tekrar, %10 bozulma.
+Sonuc: Tum 10.000 mesaj basarili bir sekilde teslim edildi.
+
+Test senaryolari:
+- S1: %20 kayip (5 tohum)
+- S2: %50 kayip (5 tohum) 
+- S3: %80 kayip (5 tohum)
+- S4: Tekrar ve sirasi bozulmasi (5 tohum)
+- S5: Gecici tam kesinti (5 tohum)
+- S6: Eski oturum paketleri (3 tohum)
+- S7: Tampon stresi (3 tohum)
+- S8: Kalici kesinti (2 tohum, ProtocolAborted)

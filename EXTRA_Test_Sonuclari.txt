@@ -1,0 +1,35 @@
+SORU 3 - PROTOKOL SIMULASYON TEST SONUCLARI
+================================================================================
+
+Orijinal ayarlarla (%20 veri kaybi, %20 ACK kaybi, %10 tekrar, %10 bozulma):
+=== UDP Uzerinde Guvenli-Sirali Protokol Simulasyonu ===
+Hedef mesaj sayisi : 10000
+Pencere boyutu     : 50
+Zaman asimi (RTO)  : 20 tik
+Kanal kaybi        : %20
+Paket cogaltma     : %10
+Sirasi bozulma     : %10
+
+--- Sonuclar ---
+Toplam veri iletimi (yeniden gonderimler dahil): 15487
+Yeniden gonderim sayisi                       : 5487
+Aliciya gelen veri paketi (tekrarlar dahil)   : 13521
+Tespit edilen tekrar paketi                   : 3521
+Sirasi bozuk gelen paket                      : 8688
+ACK iletimi                                   : 13521
+Kayip veri paketi                             : 3181
+Kayip ACK                                     : 2750
+Teslim edilen mesaj                           : 10000
+Sirali dogrulama (msg-0 .. msg-9999): BASARILI
+Simulasyon sonu zamani (tik)                  : 12611
+Calisma suresi (gercek saniye)                : 0.0427
+
+SONUC: Tum mesajlar tekrarsiz ve dogru sirada teslim edildi.
+
+
+Simulasyon sinirlari:
+- islem-icinde kanal (gercek UDP soket yok), bit bozulma modeli degil
+- bagimsiz paket kaybi (patlayan/artan kayip modeli degil)
+- sabit RTO (20 tik)
+
+Test senaryolari daha fazla test icin tasarlanmistir.
