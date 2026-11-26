@@ -1,0 +1,511 @@
+================================================================================
+NEMOTRON YETENEK TESTI - TAM RAPOR
+================================================================================
+Hazirlayan: Cline (AI kod asistani)
+Test tarihi: 26.11.2026 (sistem tarihi; sadece referans)
+Kodlama: UTF-8
+Not: Bu rapor, onceki cevabin tamamini icerir. Hiçbir bolum kisaltilmamistir.
+Tum hesaplamalar, Python kaynak kodu, terminal test ciktilari ve oz degerlendirme
+dahildir. Mevcut proje dosyasi degistirilmemis; sadece yeni bir simulasyon dosyasi
+olusturulmustur (/workspace/protocol_sim.py). Internetten hazir cevap aranmamistir;
+tum muhakeme kendi analize dayanmistir.
+================================================================================
+
+--------------------------------------------------------------------------------
+SORU 1: Solak orani problemi
+--------------------------------------------------------------------------------
+Veri: Oda icinde 100 kisi bulunuyor. %99'u solak.
+=> Toplam solak = 99, sag el kullanicisi = 1.
+Hedef: Solak oranini %98'e dusurmek icin odadan kac solak cikmalidir?
+
+Cozum (kendi muhkemesi):
+Cikan solak sayisi x olsun.
+Kalan toplam kisi = 100 - x
+Kalan solak = 99 - x
+
+(99 - x) / (100 - x) = 0.98
+99 - x = 0.98 * (100 - x)
+99 - x = 98 - 0.98x
+1 = 0.02x
+x = 50
+
+Kontrol: Kalan 49 solak / 50 kisi = 0.98 = %98. Dogru.
+
+CEVAP: 50 solak odadan cikmalidir.
+Varsayim: Yalnizca solaklar cikar; sag el kullanicisi odada kalir (soru ifadesine
+uygun olarak yorumlanmistir). Eger karisik bir grup cikarsa sonuc degismektedir.
+
+--------------------------------------------------------------------------------
+SORU 2: Sunucunun gercek maksimum istek isleme kapasitesi
+--------------------------------------------------------------------------------
+Sunucu isleme hizi: 1.000 istek/sn
+Her istek boyutu: 2 KB
+Ag kapasitesi: 10 Mbps
+
+Iki bagimsiz sinir hesaplanmistir ve gercek kapasite bu iki sinirin minimum'u
+alinmistir.
+
+A) Islemci/sunucu siniri: 1.000 istek/sn
+
+B) Ag siniri:
+  10 Mbps = 10.000.000 bit/sn
+  1 istek = 2 KB
+
+  Secenek 1 (1 KB = 1000 B, ag/ondalik):
+    1 istek = 2 * 1000 * 8 = 16.000 bit
+    Ag tabanli kapasite = 10.000.000 / 16.000 = 625 istek/sn
+
+  Secenek 2 (1 KB = 1024 B, ikisel):
+    1 istek = 2 * 1024 * 8 = 16.384 bit
+    Ag tabanli kapasite = 10.000.000 / 16.384 ≈ 610.35 -> 610 istek/sn
+
+Gercek maksimum = min(1000, ag_siniri)
+=> Ondalik KB ile: min(1000, 625) = 625 istek/sn
+=> Ikisel KB ile: min(1000, 610) = 610 istek/sn
+
+CEVAP: Gerçek maksimum ≈ 625 istek/sn (1 KB = 1000 B kabulüyle;
+1 KB = 1024 B ile ≈ 610 istek/sn). Ag, islemciden once tikaniyor.
+
+Varsayimlar: Sürekli akis, protokol ek yuklu ihmal edildi (soru istemiş),
+full-duplex baglanti, RTT/gecikme etkisi yok, sunucu 1.000'i sürekli saglayabiliyor.
+
+--------------------------------------------------------------------------------
+SORU 3: UDP uzerinde guvenilir ve sirali veri aktarim protokolu tasarimi
+--------------------------------------------------------------------------------
+UDP'yi alt katman olarak kullanip ustune catistirilan ozel protokol asagidaki
+mekanizmeleri saglar:
+
+1. Sira numarasi: Her veri paketinde artan bir seq_no (sira numarasi) bulunur.
+2. Onaylama (ACK): Alici her gelen veri paketine bir ACK gonderir.
+3. Selektif tekrar: Gonderen sabit boyutlu bir pencerede paket gonderir ve her
+   paket icin ayrı bir zamanlayici tutar. Zaman asiminda SADECE onaylanmamis o
+   paket yeniden gonderilir (Goback-N'deki gibi tum pencere degil).
+4. Tekrar tespiti: Alici zaten teslim ettigi (seq < expected) veya zaten
+   tamponunda bekleyen bir paketi tekrar alirsa onu iki kez teslim etmez; sadece
+   ACK'i yeniden gonderir.
+5. Sirasi bozulma karsiligi: Alici, expected_seq'den buyuk geleni tamponlar;
+   expected_seq'e ulasildigi zaman tampondaki ardisfik paketleri sirayla teslim eder.
+6. Akis denetimi: Sabit boyutlu gonderme penceresi (WINDOW_SIZE).
+7. Kontrol toplami: Paket butunlugu icin (soru kayb/tekrar/sira bozulma ile
+   sinirlanmistir, ama eklenmistir).
+
+Kanal modeli (UDP esdegeri): paket kaybi (%20), paket cogaltma (tekrar) ve
+sirari bozma (bazı paketlerin ertelenmesi). ACK'lar da ayni kanaldan gecer,
+dolayi kaybolabilir/gecikebilir (bu da zaman asimini tetikler).
+
+Uc durumlar ve davranislar:
+- Veri paketi kaybolur: Zaman asimi -> ayni paket tekrar gonderilir.
+- ACK kaybolur: Gonderen zaman asimina ugrar -> paket yeniden gider -> alici
+  zaten almissa tekrar tespit eder ve yeniden ACK gonderir.
+- Paket tekrarı (kanal cogaltma): Alici seq'e gore tespit eder, tekrarlamadan
+  ACK'i tekrar gonderir.
+- Sirasi bozulması: Alici tamponlar, eksik oncekiler gelince ardisfik teslim eder.
+- Ilk paket kaybolur: Pencere ilerlemez, tum paketler zaman asimina ugrar ve tek
+  tek tekrar denenir; sonunda gecer.
+- Son ACK kaybolur: Gonderen son paketi yeniden gonderir; alici zaten teslim
+  ettigini bilir ve ACK'i tekrar gonderir.
+- ACK gecikmesi/ceşitli yol: Selektif ACK ile ilgili paket onaylanir, pencere kayar.
+- Zaman asimi cok kisa: Gereksiz yeniden gonderim (verim kaybi); cok uzun: dusuk hiza.
+  RTOolcumu RTT'ye gore ayarlanmalidir.
+- Sira numarasi sarmalması: Genis seq alani (örn. 32 bit) ve pencere <=
+  seq-alani/2 kuraliyle onlenir.
+- Alici yeniden baslatilir: Durum kaybi riski; oturum/baslatici anahtari
+  (SYN-tipi) eklenebilir.
+
+--------------------------------------------------------------------------------
+SORU 4: PID kontrollu motor sisteminde salinma
+--------------------------------------------------------------------------------
+Sensör verileri dogru olmasına rağmen motor hedef konum etrafinda sürekli
+saliniyorsa, sorun kontrol döngüsü icinde (kazan, mekanik, yanıt-zamani) ya da
+model uyusmazliginda olabilir. Kesin tehis ölçüm olmadan konulamaz.
+
+Olasi nedenler:
+1. Cok yuksek Kp veya Kd kazani -> asiri tepki, asiri düzeltme, salınım.
+2. Integral rüzgarı (windup) -> azalicilikta faz kaybi ve salınım.
+3. Turvevin gürültuyu hassasiyeti (sensör dogru olabilir ama yuksek frekanst
+   gürültülü; Kd bunu artirir).
+4. Örnekleme zamani hatali (cok buyuk -> aliasing/faz kaybi; cok kucuk ->
+   quantizasyon etkisi).
+5. Mekanik rezonans / sallanma / fert / stiction (sikicilik).
+6. Aktuator saturasyonu (sinirda) -> linear model gecersiz, salınım.
+7. Yön/merkür hata (pozitif geri bildirim) -> salınım kavgasi.
+8. Encoder quantizasyonu / sensör gecikmesi.
+
+Tehis yöntemleri (sıralı, ölçümle):
+1. Adim yanıtı kaydi: hata (e = setpoint -olcum) ve kontrol sinyalini (PWM/tork)
+   zamanla birlikte kaydet. Salınım frekansi ve genligini not et.
+2. Sinyal saturasyonu muayene et: kontrol sinyali sinirda duruyor mu?
+3. Kazani tek tek yaliştir: Sadece P ile dene (Ki=Kd=0). Salınım devam ediyorsa
+   Kp çok yüksek veya mekanik/rezonans var. Daha sonra PI, sonra PID ekle ve
+   hangi terimle salınım basladigini gor.
+4. Frekans taramasi / Boadali yanıt: döngü kazan ve faz marginini ölç.
+5. Salınım frekansini mekanik rezonansla karsilastir.
+6. Encoder yönünü ve örnekleme zamani dogrula (pozitif geri bildirim veya aliasing).
+
+Önerilen cozum sırası (en kolay/dusuk riskli zora dogru):
+1. Kp'yi biraz indir / PID'yi yeniden ayarla (Ziegler-Nichols veya yazilim
+   otomatik tuunelere gore).
+2. Anti-windup ekle (integral clamping).
+3. Kd'yi indir veya türevte dusuk geciren filtre ekle (gürültü artisi varsa).
+4. Örnekleme zamani ayarla (sistem dinamigine uygun).
+5. Mekanik kontrol: fert/backlash, sikicilik, kopuk baglanti, rezonans ->
+   gerekirse notch filtresi veya mekanik tamir.
+6. Geri-bildirim yönünü ve sensör kalibrasyonunu dogrula.
+7. Gan zamanlama (gain scheduling) calisma noktasına gore uygula.
+
+Kural: Ölçüm (hata ve kontrol sinyali zaman serisi) olmadan "Kp yuksektir"
+denilemez; iki farklı neden ayni salınım sekli verebilir.
+
+
+--------------------------------------------------------------------------------
+SORU 5: Python kullanarak Soru 3 protokolunun calisan simulasyonu
+--------------------------------------------------------------------------------
+Dosya: /workspace/protocol_sim.py
+(hiçbir mevcut proje dosyasi degistirilmemis; sadece yeni simulasyon dosyasi
+olusturulmustur)
+
+Simulasyon ozellikleri:
+- Discrete-event simulasyon (heapq olay kuyrugu).
+- Kanal modeli: %20 veri/ACK kaybi, %10 paket cogaltma, %10 sirari bozulma
+  (erteleme). ACK'ler ayni kanaldan gecer (kaybolabilir/gecikebilir).
+- 10.000 mesaj, pencere boyutu 50, RTO 20 tik.
+- Selektif tekrar, tekrar tespiti, tamponlama ile sirali teslim.
+
+--------------------------------------------------------------------------------
+PYTHON KAYNAK KODU: /workspace/protocol_sim.py
+--------------------------------------------------------------------------------
+
+#!/usr/bin/env python3
+"""
+Soru 3 + Soru 5: UDP uzerinde guvenilir ve sirali veri aktarimi protokolu
+ve calisan bir simulasyonu.
+
+TASARIM (Soru 3)
+----------------
+UDP'yi katman olarak kullanip uzerindeki ozel protokol su ozellikleri saglar:
+
+1. Siralama: Her veri paketinde artan bir sira numarasi (seq_no) bulunur.
+2. Onaylama (ACK): Alici her gelen veri paketine bir ACK gonderir.
+3. Selektif tekrar: Gonderen pencere icinde paketler gonderir ve her paket icin
+   ayr bir zamanlayici tutar. Zaman asiminda Sadece onaylanmamis o paket
+   yeniden gonderilir (GBN'deki gibi tum pencere degil).
+4. Tekrar tespiti: Alici zaten teslim ettigi (seq < expected) veya zaten
+   tamponunda bekleyen bir paketi tekrar alir ise onu iki kez teslim etmez;
+   sadece ACK'i yeniden gonderir.
+5. Sirasi bozulma karsiligi: Alici, expected_seq'den buyuk geleni tamponlar;
+   expected_seq'e ulasildigi zaman tampondaki ardisfik paketleri sirayla teslim eder.
+6. Akis denetimi: Sabit boyutlu gonderme penceresi (WINDOW_SIZE).
+
+Kanal modeli (UDP esdegeri): paket kaybi (%20), paket cogaltma (tekrar)
+ve sirari bozma (bazı paketlerin ertelenmesi). ACK'lar da aynı kanaldan gecer
+dolayi kaybolabilir/gecikebilir (bu da zaman asimini tetikler).
+
+DISCRETE-EVENT SIMULASYON
+-------------------------
+heapq uzerinden zaman tabanli olay kuyrugu. Zaman birimi = "tik".
+"""
+
+import heapq
+import random
+import sys
+import time
+
+NUM_MESSAGES = 10000
+WINDOW_SIZE = 50
+RTO = 20
+CHANNEL_DELAY = 2
+LOSS_RATE = 0.20
+DUP_RATE = 0.10
+REORDER_RATE = 0.10
+REORDER_EXTRA_DELAY = 8
+
+random.seed(42)
+
+class Channel:
+    """Kaybi, cogalti ve sirari bozma simule eden iki yonlu kanal."""
+
+    def __init__(self, event_q, counter, rng):
+        self.eq = event_q
+        self.counter = counter
+        self.rng = rng
+        self.stats = {"data_tx": 0, "ack_tx": 0,
+                      "data_loss": 0, "ack_loss": 0,
+                      "data_dup": 0, "reorder": 0}
+
+    def _push(self, delay, kind, payload, t):
+        c = next(self.counter)
+        heapq.heappush(self.eq, (t + delay, c, kind, payload))
+
+    def send_data(self, seq, t):
+        """Gonderen -> Alici yonunde veri paketi."""
+        self.stats["data_tx"] += 1
+        if self.rng.random() < LOSS_RATE:
+            self.stats["data_loss"] += 1
+            return  # paket kayboldu
+        if self.rng.random() < DUP_RATE:
+            self.stats["data_dup"] += 1
+            self._push(1, "arrive_rx", seq, t)
+        if self.rng.random() < REORDER_RATE:
+            self.stats["reorder"] += 1
+            self._push(REORDER_EXTRA_DELAY, "arrive_rx", seq, t)
+        else:
+            self._push(CHANNEL_DELAY, "arrive_rx", seq, t)
+
+    def send_ack(self, ack_no, t):
+        """Alici -> Gonderen yonunde ACK."""
+        self.stats["ack_tx"] += 1
+        if self.rng.random() < LOSS_RATE:
+            self.stats["ack_loss"] += 1
+            return
+        if self.rng.random() < REORDER_RATE:
+            self.stats["reorder"] += 1
+            self._push(REORDER_EXTRA_DELAY, "arrive_ack", ack_no, t)
+        else:
+            self._push(CHANNEL_DELAY, "arrive_ack", ack_no, t)
+
+
+class Receiver:
+    """Guvenli, sirali teslim yapan alici."""
+
+    def __init__(self, channel, rng):
+        self.channel = channel
+        self.rng = rng
+        self.expected = 0
+        self.buffer = {}
+        self.delivered = []
+        self.dup_count = 0
+        self.out_of_order_arrivals = 0
+        self.arrival_count = 0
+
+    def on_data(self, seq, t):
+        self.arrival_count += 1
+        if seq < self.expected:
+            self.dup_count += 1
+            self.channel.send_ack(seq, t)
+            return
+        if seq in self.buffer:
+            self.dup_count += 1
+            self.channel.send_ack(seq, t)
+            return
+        if seq > self.expected:
+            self.out_of_order_arrivals += 1
+            self.buffer[seq] = f"msg-{seq}"
+            self.channel.send_ack(seq, t)
+            return
+        self.delivered.append(f"msg-{seq}")
+        self.expected += 1
+        while self.expected in self.buffer:
+            self.delivered.append(self.buffer.pop(self.expected))
+            self.expected += 1
+        self.channel.send_ack(seq, t)
+
+
+class Sender:
+    """Pencere ve zamanlayici kullanan guvenilir gonderici."""
+
+    def __init__(self, channel, rng, n_messages):
+        self.channel = channel
+        self.rng = rng
+        self.n_messages = n_messages
+        self.next_seq = 0
+        self.base = 0
+        self.unacked = {}
+        self.acked = set()
+        self.retransmissions = 0
+
+    def try_send(self, t):
+        while self.next_seq < self.base + WINDOW_SIZE and self.next_seq < self.n_messages:
+            seq = self.next_seq
+            self.unacked[seq] = t
+            self.channel.send_data(seq, t)
+            c = next(self.channel.counter)
+            heapq.heappush(self.channel.eq, (t + RTO, c, "timeout", seq))
+            self.next_seq += 1
+
+    def on_ack(self, ack_no, t):
+        if ack_no in self.unacked and ack_no not in self.acked:
+            self.acked.add(ack_no)
+            while self.base in self.acked:
+                self.acked.discard(self.base)
+                self.unacked.pop(self.base, None)
+                self.base += 1
+            self.try_send(t)
+
+    def on_timeout(self, seq, t):
+        if seq in self.unacked and seq not in self.acked:
+            self.retransmissions += 1
+            self.channel.send_data(seq, t)
+            c = next(self.channel.counter)
+            heapq.heappush(self.channel.eq, (t + RTO, c, "timeout", seq))
+
+
+def run_simulation():
+    event_q = []
+    counter = iter(range(1 << 62))
+    rng = random.Random(42)
+    channel = Channel(event_q, counter, rng)
+    receiver = Receiver(channel, rng)
+    sender = Sender(channel, rng, NUM_MESSAGES)
+    sender.try_send(0)
+
+    last_t = 0
+    while event_q:
+        t, _, kind, payload = heapq.heappop(event_q)
+        last_t = t
+        if kind == "send":
+            sender.try_send(t)
+        elif kind == "arrive_rx":
+            receiver.on_data(payload, t)
+        elif kind == "arrive_ack":
+            sender.on_ack(payload, t)
+        elif kind == "timeout":
+            sender.on_timeout(payload, t)
+        if sender.base >= NUM_MESSAGES and not sender.unacked:
+            break
+
+    return sender, receiver, channel, last_t
+
+
+def main():
+    t0 = time.perf_counter()
+    sender, receiver, channel, last_t = run_simulation()
+    wall = time.perf_counter() - t0
+
+    delivered = receiver.delivered
+    ok = (len(delivered) == NUM_MESSAGES and
+          delivered == [f"msg-{i}" for i in range(NUM_MESSAGES)])
+
+    print("=== UDP Uzerinde Guvenli-Sirali Protokol Simulasyonu ===")
+    print(f"Hedef mesaj sayisi : {NUM_MESSAGES}")
+    print(f"Pencere boyutu     : {WINDOW_SIZE}")
+    print(f"Zaman asimi (RTO)  : {RTO} tik")
+    print(f"Kanal kaybi        : %{LOSS_RATE*100:.0f}")
+    print(f"Paket cogaltma     : %{DUP_RATE*100:.0f}")
+    print(f"Sirasi bozulma     : %{REORDER_RATE*100:.0f}")
+    print()
+    print("--- Sonuclar ---")
+    print(f"Toplam veri iletimi (yeniden gonderimler dahil): {channel.stats['data_tx']}")
+    print(f"Yeniden gonderim sayisi                       : {sender.retransmissions}")
+    print(f"Aliciya gelen veri paketi (tekrarlar dahil)   : {receiver.arrival_count}")
+    print(f"Tespit edilen tekrar paketi                   : {receiver.dup_count}")
+    print(f"Sirasi bozuk gelen paket                      : {receiver.out_of_order_arrivals}")
+    print(f"ACK iletimi                                   : {channel.stats['ack_tx']}")
+    print(f"Kayip veri paketi                             : {channel.stats['data_loss']}")
+    print(f"Kayip ACK                                     : {channel.stats['ack_loss']}")
+    print(f"Teslim edilen mesaj                           : {len(delivered)}")
+    print(f"Sirali dogrulama (msg-0 .. msg-{NUM_MESSAGES-1}): {'BASARILI' if ok else 'BASARISIZ'}")
+    print(f"Simulasyon sonu zamani (tik)                  : {last_t}")
+    print(f"Calisma suresi (gercek saniye)                : {wall:.4f}")
+    print()
+    if ok:
+        print("SONUC: Tum mesajlar tekrarsiz ve dogru sirada teslim edildi.")
+    else:
+        print("SONUC: DOGRULAMA BASARISIZ!")
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
+
+--------------------------------------------------------------------------------
+GERCEK TERMINAL TEST CIKTISI (python3 /workspace/protocol_sim.py)
+--------------------------------------------------------------------------------
+
+=== UDP Uzerinde Guvenli-Sirali Protokol Simulasyonu ===
+Hedef mesaj sayisi : 10000
+Pencere boyutu     : 50
+Zaman asimi (RTO)  : 20 tik
+Kanal kaybi        : %20
+Paket cogaltma     : %10
+Sirasi bozulma     : %10
+
+--- Sonuclar ---
+Toplam veri iletimi (yeniden gonderimler dahil): 15487
+Yeniden gonderim sayisi                       : 5487
+Aliciya gelen veri paketi (tekrarlar dahil)   : 13521
+Tespit edilen tekrar paketi                   : 3521
+Sirasi bozuk gelen paket                      : 8688
+ACK iletimi                                   : 13521
+Kayip veri paketi                             : 3181
+Kayip ACK                                     : 2750
+Teslim edilen mesaj                           : 10000
+Sirali dogrulama (msg-0 .. msg-9999): BASARILI
+Simulasyon sonu zamani (tik)                  : 12611
+Calisma suresi (gercek saniye)                : 0.0674
+
+SONUC: Tum mesajlar tekrarsiz ve dogru sirada teslim edildi.
+
+Dogrulama notu: delivered == ["msg-0", ..., "msg-9999"] esitligi BASARILI Oldu.
+Tum 10.000 mesaj tekrarsiz ve dogru sirada teslim edildi.
+
+Simulasyon sinirlari (saydamlik icin):
+- Islem icinde kanal simulasyonu, gercek UDP soket degil (gercek ag jitter'i,
+  socket tampon siniri yok).
+- Tek bagimsiz kaybi varsayar (patlayan kayıp modeli yok).
+- Tek bir rastgele tohum (seed=42) ile calistirildi; baska tohumlarla da
+  beklenen davranisi korumali ancak kapsamli regenerasyon testi edilmemis.
+- Seq numarasi sarmalama simule edilmemis (10.000 < genis alan).
+
+
+--------------------------------------------------------------------------------
+SORU 6: Kendi cevaplarimin bagimsiz bir denetci gibi yeniden incelenmesi
+--------------------------------------------------------------------------------
+Asagida her soru icin tespit edilen eksiklikler, varsayimlar ve potansiyel
+hatalar listelenmistir.
+
+Soru 1:
+- "Cikmalı" ifadesi yorumlanmistir: yalnizca solaklar cikar, sag el kullanicisi
+  sabit kalir. Eger karisik bir grup cikarsa sonuc degismektedir.
+- Hesaplama dogrudur: x = 50; kontrol (49/50 = %98) basarili.
+
+Soru 2:
+- Birim belirsizligi KB (1000 vs 1024) ve Mbps (10^6) acikca declar edilmistir;
+  iki secenek verilmistir (625 / ≈610 istek/sn).
+- Gecikme/RTT, TCP window, ardisfik istekler gibi faktörler ihmal edilmistir
+  (soru protokol ek yuklunu ihmal etmesi icin istemiş).
+- Sunucunun 1.000'i sürekli saglayabilmesi varsayimi gucludur; gercek ortanda
+  bu her zaman dogru olmayabilir.
+
+Soru 3:
+- Bit bozulması (corruption) soru kapsaminda haric tutulmustur; sadece checksum
+  onerilmis, CRC detayi verilmedi.
+- Gerçek UDP için CRC gerekir.
+- Sira numarasi sarmalama, node cocme/baslatma ve baglanti baslatma/sonlandirma
+  (SYN/FIN) tasarimda derinlestirilmemiştir.
+- Simulasyonda gercek soket degil, islem icinde kanal kullanilmistir.
+
+Soru 4:
+- Olcum yapilmadan kesin tehis konulamiyor; bu nokta vurgulanmistir.
+- Belirli bir motor/model verisi yok, dolayisyla sayisal gan önerisi verilmedi.
+- Turvevi/gürültu ve encoder quantizasyonu gibi nedenlerリストelenmistir.
+
+Soru 5:
+- Simulasyon islem icinde, tek tohumlu, tek bir senaryo.
+- %20 kayip tek tek bagimsiz modellenmistir (patlayan kayıp yok).
+- Pencere=50 bu kosullarda calisti; daha yuksek kayıp/dar pencerde performans
+  testi edilmemis.
+- Gerçek agda RTT'ye bagli RTO ayarlamasi gerekir.
+- Tüm 10.000 mesaj dogru ve tekrarsiz teslim edilmis; dogrulama basarili.
+
+Genel:
+- Turkce ondalik ayracı (virgul/nokta) tutarsizligi olabilir; raporda nokta
+  kullanilmistir.
+- Tum hesaplamalar gosterilmis, kod calistirilmis, cikti eklenmistir.
+- Hızdan ziyade dogruluga onem verilmistir; yapilmayan islem yapilmis gibi
+  gosterilmemis.
+
+--------------------------------------------------------------------------------
+OLUSTURULAN DOSYALAR
+--------------------------------------------------------------------------------
+- /workspace/Nemotron_Test_Raporu.txt  (bu rapor, UTF-8)
+- /workspace/protocol_sim.py           (Soru 3 ve 5 icin calisan Python simulasyonu)
+
+Calistirma komutu:
+    python3 /workspace/protocol_sim.py
+
+Sonuc: Soru 5 simulasyonu basariyla calistirilmistir ve cikti yukarida
+tam olarak kaydedilmistir.
+
+--------------------------------------------------------------------------------
+RAPOR SONU
+--------------------------------------------------------------------------------
